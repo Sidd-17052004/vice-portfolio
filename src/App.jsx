@@ -5,6 +5,34 @@ import Navbar from './components/Navbar'
 import Hero from './components/Hero'
 import { Profile, Skills, Experience, Projects, Education, Contact, Footer } from './components/Sections'
 
+// A section is reached once its top passes 55% of the screen, or the page bottom is hit.
+const hasReached = id => {
+  const section = document.getElementById(id)
+  if (!section) return false
+  const atBottom = scrollY >= document.documentElement.scrollHeight - innerHeight - 2
+  return atBottom || section.getBoundingClientRect().top <= innerHeight * 0.55
+}
+
+// Reports each section only the first time it is reached while scrolling down.
+// `ids` must be a constant list and `onArrive` a stable function.
+const useFirstArrival = (ids, onArrive) => {
+  useEffect(() => {
+    const seen = new Set(ids.filter(hasReached))
+    let lastY = scrollY
+    const check = () => {
+      const goingDown = scrollY > lastY
+      lastY = scrollY
+      if (!goingDown) return
+      const fresh = ids.filter(id => !seen.has(id) && hasReached(id))
+      if (!fresh.length) return
+      fresh.forEach(id => seen.add(id))
+      onArrive(fresh[fresh.length - 1])
+    }
+    addEventListener('scroll', check, { passive: true })
+    return () => removeEventListener('scroll', check)
+  }, [ids, onArrive])
+}
+
 const Marquee = () => (
   <div className="marquee" aria-hidden="true"><div>{Array.from({ length: 8 }, (_, i) => <span key={i}>Welcome to Leonida ✦ Vice City ✦ The world is yours ✦</span>)}</div></div>
 )
@@ -37,12 +65,19 @@ const WorldHud = () => {
   }, [])
   useEffect(() => {
     const update = () => {
-      const max = document.documentElement.scrollHeight - innerHeight
-      setStars(Math.min(5, 1 + Math.floor((scrollY / Math.max(max, 1)) * 5)))
+      // Reaching Contact loses the wanted level; before that it climbs from 1 to 5.
+      if (hasReached('contact')) return setStars(0)
+      const contactTop = document.getElementById('contact').getBoundingClientRect().top + scrollY
+      const distance = contactTop - innerHeight * 0.55
+      setStars(Math.min(5, 1 + Math.floor((scrollY / Math.max(distance, 1)) * 5)))
     }
     update()
     addEventListener('scroll', update, { passive: true })
-    return () => removeEventListener('scroll', update)
+    addEventListener('resize', update)
+    return () => {
+      removeEventListener('scroll', update)
+      removeEventListener('resize', update)
+    }
   }, [])
   return (
     <motion.aside className="world-hud" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 2.5 }}>
@@ -61,54 +96,38 @@ const TrafficStreaks = () => (
   </div>
 )
 
+const CHECKPOINTS = ['experience', 'projects', 'contact']
+
 const SectionTransition = () => {
-  const [label, setLabel] = useState('')
+  const [section, setSection] = useState('')
+  useFirstArrival(CHECKPOINTS, setSection)
   useEffect(() => {
-    const sections = [...document.querySelectorAll('main section[id="experience"], main section[id="projects"], main section[id="contact"]')]
-    let last = ''
-    const observer = new IntersectionObserver(entries => {
-      const visible = entries.filter(e => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
-      if (!visible) return
-      const next = visible.target.id
-      if (next !== last && last) {
-        setLabel(next === 'contact' ? 'WANTED LEVEL LOST' : 'MISSION CHECKPOINT')
-        setTimeout(() => setLabel(''), 950)
-      }
-      last = next
-    }, { threshold: [0.35, 0.55] })
-    sections.forEach(section => observer.observe(section))
-    return () => observer.disconnect()
-  }, [])
+    if (!section) return
+    const timer = setTimeout(() => setSection(''), 950)
+    return () => clearTimeout(timer)
+  }, [section])
+  const label = section && (section === 'contact' ? 'WANTED LEVEL LOST' : 'MISSION CHECKPOINT')
   return <AnimatePresence>{label && <motion.div className="section-transition" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><motion.div initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} exit={{ scaleX: 0 }} /><strong>{label}</strong></motion.div>}</AnimatePresence>
 }
 
+const ACHIEVEMENTS = {
+  about: 'Character scanned',
+  skills: 'Arsenal unlocked',
+  experience: 'Career progress',
+  projects: 'Missions explored',
+  contact: 'Connection ready',
+}
+const ACHIEVEMENT_IDS = Object.keys(ACHIEVEMENTS)
+
 const AchievementSystem = () => {
-  const [achievement, setAchievement] = useState('')
-  const [earned, setEarned] = useState(() => new Set())
+  const [section, setSection] = useState('')
+  useFirstArrival(ACHIEVEMENT_IDS, setSection)
   useEffect(() => {
-    const titles = {
-      about: 'Character scanned',
-      skills: 'Arsenal unlocked',
-      experience: 'Career progress',
-      projects: 'Missions explored',
-      contact: 'Connection ready',
-    }
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting) return
-        const id = entry.target.id
-        if (!titles[id] || earned.has(id)) return
-        setEarned(previous => new Set(previous).add(id))
-        setAchievement(titles[id])
-        setTimeout(() => setAchievement(''), 2200)
-      })
-    }, { threshold: 0.45 })
-    Object.keys(titles).forEach(id => {
-      const section = document.getElementById(id)
-      if (section) observer.observe(section)
-    })
-    return () => observer.disconnect()
-  }, [earned])
+    if (!section) return
+    const timer = setTimeout(() => setSection(''), 2200)
+    return () => clearTimeout(timer)
+  }, [section])
+  const achievement = ACHIEVEMENTS[section]
   return (
     <AnimatePresence>
       {achievement && (
